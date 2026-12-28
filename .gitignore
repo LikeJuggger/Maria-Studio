@@ -1,0 +1,11 @@
+node_modules/
+release/
+*.log
+.DS_Store
+.codex/
+*.pem
+.env
+state.json
+
+/deliverables/
+/desktop/.github-template/
