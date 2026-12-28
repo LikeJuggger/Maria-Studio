@@ -31,7 +31,9 @@ jobs:
         timeout-minutes: 12
         run: |
           $env:SMOKE_LOG = "$env:RUNNER_TEMP\smoke.log"; New-Item $env:SMOKE_LOG -Force | Out-Null
-          $p = Start-Process node_modules\electron\dist\electron.exe -ArgumentList 'test\smoke-windows.cjs' -PassThru -Wait
+          $p = Start-Process node_modules\electron\dist\electron.exe -ArgumentList 'test\smoke-windows.cjs' -PassThru
+          # Не -Wait: він чекав би й на оновлену програму, яка лишається відкритою.
+          if (-not $p.WaitForExit(420000)) { Write-Host 'smoke hung' }
           Get-Content $env:SMOKE_LOG
           if (-not (Select-String -Path $env:SMOKE_LOG -Pattern 'SMOKE OK' -Quiet)) { exit 1 }
           foreach ($i in 1..40) { $a = Get-Process 'Maria Studio' -ErrorAction SilentlyContinue | Where-Object MainWindowTitle; if ($a) { break }; Start-Sleep 2 }
