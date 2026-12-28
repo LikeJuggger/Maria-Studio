@@ -3,7 +3,7 @@
 const fs=require('node:fs');
 const path=require('node:path');
 const {spawn}=require('node:child_process');
-const {download}=require('./components.cjs');
+const {download,web}=require('./components.cjs');
 const newer=(a,b)=>{const p=v=>String(v).replace(/^v/,'').split('.').map(n=>parseInt(n,10)||0),x=p(a),y=p(b);for(let i=0;i<3;i++)if((x[i]||0)!==(y[i]||0))return(x[i]||0)>(y[i]||0);return false};
 
 /** Обирає інсталятор із відповіді GitHub; null, якщо новішого немає. */
@@ -19,7 +19,7 @@ class Updater{
   constructor({repo,version,dir,emit,quit}){Object.assign(this,{repo,version,dir,emit,quit});this.found=null;this.job=null}
   async check(){
     let r;
-    try{r=await fetch(`https://api.github.com/repos/${this.repo}/releases/latest`,{headers:{'User-Agent':'Maria-Studio',Accept:'application/vnd.github+json'},signal:AbortSignal.timeout(15000)})}
+    try{r=await web(`https://api.github.com/repos/${this.repo}/releases/latest`,{headers:{'User-Agent':'Maria-Studio',Accept:'application/vnd.github+json'},signal:AbortSignal.timeout(15000)})}
     catch{throw Error('Немає зв\'язку. Спробуй пізніше.')}
     if(r.status===404)throw Error('Оновлення поки недоступні: сховище програми закрите.');
     if(!r.ok)throw Error('Не вдалося перевірити оновлення. Спробуй пізніше.');

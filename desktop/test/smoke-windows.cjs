@@ -13,6 +13,10 @@ app.whenReady().then(async()=>{
     const claude=await c.claude();log('claude',(await run(claude,['--version'])).out.trim());
     const {initWhisper}=require('@fugood/whisper.node');
     await initWhisper({filePath:path.join(dir,'nope.bin'),useGpu:false}).then(()=>{throw Error('unexpected')},e=>{if(/dlopen|specified module|not found for|procedure/i.test(e.message)&&!/model|file/i.test(e.message))throw e;log('whisper loaded:',e.message)});
+    // Справжнє оновлення: стара версія бачить останній реліз на GitHub, качає його, ставить і запускає.
+    const {Updater}=require('../lib/updater.cjs');let shown=0;
+    const u=new Updater({repo:'LikeJuggger/Maria-Studio',version:'0.0.1',dir:path.join(dir,'update'),emit:e=>{shown=e.progress},quit:()=>log('app would close now')});
+    log('update found',JSON.stringify(await u.check()));log('installed',await u.install(),'progress',shown);
     log('SMOKE OK');app.exit(0);
   }catch(e){log('SMOKE FAIL',e.stack);app.exit(1)}
 });

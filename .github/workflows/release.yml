@@ -34,6 +34,10 @@ jobs:
           $p = Start-Process node_modules\electron\dist\electron.exe -ArgumentList 'test\smoke-windows.cjs' -PassThru -Wait
           Get-Content $env:SMOKE_LOG
           if (-not (Select-String -Path $env:SMOKE_LOG -Pattern 'SMOKE OK' -Quiet)) { exit 1 }
+          foreach ($i in 1..40) { $a = Get-Process 'Maria Studio' -ErrorAction SilentlyContinue | Where-Object MainWindowTitle; if ($a) { break }; Start-Sleep 2 }
+          if (-not $a) { Write-Host 'UPDATE FAIL: app did not reopen'; exit 1 }
+          Write-Host "UPDATE OK: reopened $($a.MainModule.FileVersionInfo.ProductVersion)"
+          Get-Process 'Maria Studio' | Stop-Process -Force
       - name: Build installer
         run: |
           choco install nsis -y --no-progress

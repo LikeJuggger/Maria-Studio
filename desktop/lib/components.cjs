@@ -18,32 +18,39 @@ const PACKS={
 };
 const MODEL={name:'ggml-large-v3-turbo-q5_0.bin',url:'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin',min:500e6};
 
-async function download(url,to,{onProgress=()=>{},check}={}){
+// Мережа Chromium знає системний проксі, сертифікати й сама обирає робочу адресу; вбудований fetch у Node лише запасний.
+function web(url,opts,plain=false){
+  let net=null;try{net=require('electron').net}catch{}
+  return net?.fetch&&!plain?net.fetch(url,opts):fetch(url,opts);
+}
+const why=e=>e?.name==='AbortError'?'зв\'язок обірвався':[e?.message,e?.cause?.code||e?.cause?.message].filter(Boolean).join(': ');
+
+/** Качає файл із докачуванням: до 6 спроб, кожна продовжує з місця обриву. */
+async function download(url,to,{onProgress=()=>{},check,tries=6,pause=1500}={}){
   fs.mkdirSync(path.dirname(to),{recursive:true});
-  const tmp=to+'.part';
-  let res;
-  const ctl=new AbortController();let idle;
-  const alive=()=>{clearTimeout(idle);idle=setTimeout(()=>ctl.abort(),60000)};
-  try{
-    alive();
-    res=await fetch(url,{signal:ctl.signal});
-    if(!res.ok)throw Error('HTTP '+res.status);
-    const total=Number(res.headers.get('content-length'))||0,h=check?crypto.createHash(check.algo):null;
-    const out=fs.createWriteStream(tmp);let got=0;
-    const failed=new Promise((_,no)=>out.on('error',no));failed.catch(()=>{});
-    for await(const c of res.body){
-      alive();got+=c.length;h?.update(c);
-      if(!out.write(c))await Promise.race([new Promise(r=>out.once('drain',r)),failed]);
-      if(total)onProgress(Math.min(99,Math.round(got/total*100)));
-    }
-    await Promise.race([new Promise(r=>out.end(r)),failed]);
-    if(total&&got!==total)throw Error('неповний файл');
-    if(check&&h.digest(check.enc)!==check.sum)throw Error('файл пошкоджений');
-    fs.renameSync(tmp,to);
-  }catch(err){
-    fs.rmSync(tmp,{force:true});
-    throw Error('Не вдалося завантажити потрібний файл. Перевір інтернет і спробуй ще раз. ('+(err.name==='AbortError'?'зв\'язок обірвався':err.message)+')');
-  }finally{clearTimeout(idle)}
+  const tmp=to+'.part';fs.rmSync(tmp,{force:true});
+  let got=0,total=0,h=check?crypto.createHash(check.algo):null,last=null;
+  for(let n=0;n<tries;n++){
+    if(n)await new Promise(r=>setTimeout(r,pause*n));
+    const ctl=new AbortController();let idle,fd=null;
+    const alive=()=>{clearTimeout(idle);idle=setTimeout(()=>ctl.abort(),45000)};
+    try{
+      alive();
+      const res=await web(url,{signal:ctl.signal,cache:'no-store',headers:got?{Range:`bytes=${got}-`}:{}},n%3===2);
+      if(!res.ok)throw Object.assign(Error('HTTP '+res.status),{fatal:[403,404,410].includes(res.status)});
+      if(got&&res.status!==206){got=0;h=check?crypto.createHash(check.algo):null}
+      total=got+(Number(res.headers.get('content-length'))||0);
+      fd=fs.openSync(tmp,got?'a':'w');
+      for await(const c of res.body){alive();fs.writeSync(fd,c);h?.update(c);got+=c.length;if(total)onProgress(Math.min(99,Math.round(got/total*100)))}
+      if(total&&got<total)throw Error('файл обірвався');
+      if(check&&h.digest(check.enc)!==check.sum){got=0;h=crypto.createHash(check.algo);throw Error('файл пошкоджений')}
+      fs.closeSync(fd);fd=null;fs.renameSync(tmp,to);
+      return;
+    }catch(e){last=e;if(e.fatal||e.code==='ENOSPC')break}
+    finally{clearTimeout(idle);if(fd!==null)fs.closeSync(fd)}
+  }
+  fs.rmSync(tmp,{force:true});
+  throw Error((last?.code==='ENOSPC'?'На диску закінчилось місце.':'Не вдалося завантажити потрібний файл. Перевір інтернет і спробуй ще раз.')+' ('+why(last)+')');
 }
 function run(cmd,args,opts={}){
   return new Promise((ok,no)=>{
@@ -124,4 +131,4 @@ class Components{
     return this._once('speech',async()=>{await download(MODEL.url,f,{onProgress});if(fs.statSync(f).size<MODEL.min){fs.rmSync(f);throw Error('Файл розпізнавання мови завантажився не повністю. Спробуй ще раз.')}return f});
   }
 }
-module.exports={Components,run,download};
+module.exports={Components,run,download,web};

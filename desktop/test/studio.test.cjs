@@ -31,6 +31,18 @@ test('оновлення бере лише свій новіший інстал�
   assert.throws(()=>pick(mk('0.3.0',{digest:null}),R,'0.2.0'));assert.throws(()=>pick(mk('0.3.0',{browser_download_url:'https://evil.example/x.exe'}),R,'0.2.0'));
 });
 
+test('завантаження докачує після обриву й відкидає пошкоджене',async t=>{
+  const {download}=require('../lib/components.cjs'),crypto=require('node:crypto'),data=crypto.randomBytes(300000),sum=crypto.createHash('sha256').update(data).digest('hex');let hits=[];
+  const srv=http.createServer((q,r)=>{const from=+(/bytes=(\d+)-/.exec(q.headers.range||'')?.[1]||0);hits.push(from);if(q.url==='/404'){r.writeHead(404);return r.end()}
+    r.writeHead(from?206:200,{'content-length':data.length-from});if(hits.length<3){r.write(data.subarray(from,from+90000));setTimeout(()=>r.destroy(),60)}else r.end(data.subarray(from))});
+  await new Promise(r=>srv.listen(0,'127.0.0.1',r));t.after(()=>{srv.close();srv.closeAllConnections()});
+  const u='http://127.0.0.1:'+srv.address().port,f=path.join(tmp(),'a.bin');
+  await download(u+'/x',f,{check:{algo:'sha256',enc:'hex',sum},pause:5});
+  assert.ok(fs.readFileSync(f).equals(data));assert.equal(hits.length,3);assert.ok(hits[1]>0&&hits[2]>hits[1]);
+  await assert.rejects(download(u+'/x',f+'2',{check:{algo:'sha256',enc:'hex',sum:'0'.repeat(64)},pause:1,tries:2}),/пошкоджений/);assert.ok(!fs.existsSync(f+'2'));
+  hits=[0,0,0];await assert.rejects(download(u+'/404',f+'3',{pause:1}),/404/);assert.equal(hits.length,4);
+});
+
 const codexBin=process.env.MARIA_CODEX,claudeBin=process.env.MARIA_CLAUDE;
 test('справжні codex і claude ведуть одну розмову',{skip:!codexBin||!claudeBin,timeout:120000},async t=>{
   const seen=[];let mode='text';
