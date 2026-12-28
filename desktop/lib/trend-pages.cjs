@@ -5,7 +5,12 @@ const fs=require('node:fs');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const POPULAR=`(()=>{const m=new Map();const walk=(x,d)=>{if(!x||typeof x!=='object'||d>70)return;if(typeof x.code==='string'&&typeof x.play_count==='number'&&x.user?.username)m.set(x.code,{code:x.code,views:x.play_count,author:x.user.username,caption:x.caption?.text||'',image:x.display_uri||null});for(const k in x)walk(x[k],d+1)};for(const s of document.querySelectorAll('script[type="application/json"]'))if(s.textContent.includes('play_count'))try{walk(JSON.parse(s.textContent),0)}catch{}return{reels:[...m.values()],related:[...document.querySelectorAll('a[href*="/popular/"]')].map(a=>a.innerText.trim()).filter(Boolean).slice(0,30),ready:document.readyState==='complete'}})()`;
 const FOLLOWERS=`(()=>{const c=document.querySelector('meta[property="og:description"],meta[name="description"]')?.content||'';let n=null;for(const s of document.querySelectorAll('script[type="application/json"]')){const m=/"follower_count":(\\d+)/.exec(s.textContent);if(m){n=+m[1];break}}return{n,text:c,ready:document.readyState==='complete'}})()`;
-const SEARCH=`(()=>{const t=document.body?.innerText||'';const rows=[...document.querySelectorAll('table')].map(b=>[...b.querySelectorAll('tbody tr')].map(r=>[...r.cells].map(c=>c.innerText.trim())));const best=rows.filter(r=>r.length>=30&&r.every(c=>c.length===2&&/^(<\\s*)?\\d+$/.test(c[1]))).sort((a,b)=>b.length-a.length)[0];const w=[...document.querySelectorAll('.fe-related-queries .label-text, [widget*="RELATED_QUERIES"] .label-text')].map(e=>e.innerText.trim()).slice(0,6);return{points:best?best.map(c=>parseInt(c[1].replace(/\\D/g,''))||0):null,rising:w,limited:/429|unusual traffic/i.test(document.title+t.slice(0,300))}})()`;
+const SEARCH=`(()=>{const t=document.body?.innerText||'';const rows=[...document.querySelectorAll('table')].map(b=>[...b.querySelectorAll('tbody tr')].map(r=>[...r.cells].map(c=>c.innerText.trim())));const best=rows.filter(r=>r.length>=30&&r.every(c=>c.length===2&&/^(<\\s*)?\\d+$/.test(c[1]))).sort((a,b)=>b.length-a.length)[0]||(l=>l.length>=30?l.map(x=>x.split('\\t')):null)(t.split('\\n').filter(x=>/^[^\\t]+\\t(<\\s*)?\\d+$/.test(x)));const w=[...document.querySelectorAll('.fe-related-queries .label-text, [widget*="RELATED_QUERIES"] .label-text')].map(e=>e.innerText.trim()).slice(0,6);const few=/замало даних|недостатньо даних|мало данных|have enough data/i.test(t);return{few,points:best?best.map(c=>parseInt(c[1].replace(/\\D/g,''))||0):null,rising:w,limited:/429|unusual traffic/i.test(document.title+t.slice(0,300))}})()`;
+const YOUTUBE=`(()=>{const d=window.ytInitialData,out=[];const text=x=>x?.simpleText||x?.content||(x?.runs||[]).map(r=>r.text).join('')||'';const img=i=>'https://i.ytimg.com/vi/'+i+'/mqdefault.jpg';const walk=(x,q)=>{if(!x||typeof x!=='object'||q>60)return;for(const k in x){const r=x[k];if(k==='videoRenderer'&&r?.videoId)out.push({code:r.videoId,caption:text(r.title),author:text(r.ownerText),channel:r.ownerText?.runs?.[0]?.navigationEndpoint?.browseEndpoint?.browseId||null,views:text(r.viewCountText),age:text(r.publishedTimeText),length:text(r.lengthText),image:img(r.videoId)});else if(k==='lockupViewModel'&&/VIDEO/.test(r?.contentType||'')&&r.contentId){const m=r.metadata?.lockupMetadataViewModel,p=(m?.metadata?.contentMetadataViewModel?.metadataRows||[]).flatMap(y=>y.metadataParts||[]).map(y=>text(y.text));const views=p.find(y=>/view/i.test(y))||'',age=p.find(y=>/ago/i.test(y))||'';const js=JSON.stringify(r);out.push({code:r.contentId,caption:text(m?.title),author:p.find(y=>y&&y!==views&&y!==age)||'',channel:/"browseId":"(UC[\\\\w-]{22})"/.exec(js)?.[1]||null,views,age,length:/"text":"((?:\\\\d+:)?\\\\d+:\\\\d\\\\d)"/.exec(js)?.[1]||'',image:img(r.contentId)})}walk(r,q+1)}};if(d)walk(d,0);const no=[...document.querySelectorAll('button')].find(b=>/^(reject all|відхилити все|отклонить все)/i.test((b.getAttribute('aria-label')||b.innerText).trim()));if(/^consent\\\\./.test(location.hostname)&&no)no.click();return{items:out,has:!!d,ready:document.readyState==='complete'&&!/^consent\\\\./.test(location.hostname)}})()`;
+/** "1.2M views" -> 1200000, "3 weeks ago" -> 21, "1:02:03" -> 3723 */
+const viewsOf=t=>{const m=/([\d.,]+)\s*([KMB])?/i.exec(t||'');if(!m)return 0;return Math.round(m[2]?parseFloat(m[1].replace(',','.'))*{k:1e3,m:1e6,b:1e9}[m[2].toLowerCase()]:parseInt(m[1].replace(/[.,]/g,''),10))||0};
+const daysOf=t=>{const m=/(\d+)\s*(second|minute|hour|day|week|month|year)/i.exec(t||'');return m?Math.max(1,Math.round(+m[1]*{second:0,minute:0,hour:0,day:1,week:7,month:30,year:365}[m[2].toLowerCase()])):null};
+const secondsOf=t=>/^[\d:]+$/.test(t||'')?t.split(':').reduce((a,b)=>a*60+ +b,0):null;
 function countFrom(text){
   const m=/^([\d.,\s\u00a0]+)\s*(K|M|тыс\.?|тис\.?|млн\.?)?\s*(?:Followers|подписчик|підписник|читач|стеж)/i.exec(text||'');if(!m)return null;
   const mult=/^(k|т)/i.test(m[2]||'')?1e3:/^m|^млн/i.test(m[2]||'')?1e6:1;
@@ -49,16 +54,29 @@ class Pages{
     if(r.login||r.status===429)return'wall';
     return r.v?.n??countFrom(r.v?.text);
   }
-  async search(q,signal){
-    const r=await this._read('https://trends.google.com/trends/explore?date=today%203-m&geo=UA&hl=uk&q='+encodeURIComponent(q),SEARCH,v=>!!v.points||v.limited,signal,15000).catch(e=>{signal.throwIfAborted();return null});
-    return r?.v?.points?{points:r.v.points.slice(-92),rising:r.v.rising}:null;
+  async youtube(q,sort,signal){
+    // Фільтр «відео за цей місяць», за змістом або за переглядами.
+    const sp=sort==='popular'?'CAMSBAgEEAE%3D':'CAASBAgEEAE%3D';
+    const r=await this._read('https://www.youtube.com/results?hl=en&gl=UA&search_query='+encodeURIComponent(q)+'&sp='+sp,YOUTUBE,v=>v.items.length>0,signal,15000);
+    if(r.failed&&!r.status)throw Error('Немає зв\'язку з YouTube. Перевір інтернет і спробуй ще раз.');
+    return(r.v?.items||[]).map(({age,length,...x})=>({...x,views:viewsOf(x.views),days:daysOf(age),seconds:secondsOf(length)})).filter(x=>x.views&&x.days&&x.days<=31&&x.author).slice(0,20);
+  }
+  /** Перегляди останніх відео каналу, крім зовсім нових: з них видно, що для автора звично. */
+  async channel(id,signal){
+    if(!/^UC[\w-]{22}$/.test(id))return null;
+    const r=await this._read('https://www.youtube.com/channel/'+id+'/videos?hl=en',YOUTUBE,v=>v.items.length>0,signal,10000);
+    return(r.v?.items||[]).map(x=>({v:viewsOf(x.views),d:daysOf(x.age)})).filter(x=>x.v&&(x.d||0)>=3).slice(0,24).map(x=>x.v);
+  }
+  async search(q,geo,signal){
+    const r=await this._read('https://trends.google.com/trends/explore?date=today%203-m'+(geo?'&geo='+geo:'')+'&hl=uk&q='+encodeURIComponent(q),SEARCH,v=>!!v.points||v.limited||v.few,signal,15000);
+    return r.v?.points?{points:r.v.points.slice(-92),rising:r.v.rising}:r.v?.few?{points:[],rising:[]}:null;
   }
   async image(url,to,signal){
-    const u=new URL(url);if(u.protocol!=='https:'||!/(^|\.)(cdninstagram\.com|fbcdn\.net)$/.test(u.hostname))return;
+    const u=new URL(url);if(u.protocol!=='https:'||!/(^|\.)(cdninstagram\.com|fbcdn\.net|ytimg\.com)$/.test(u.hostname))return;
     this._open();const r=await this.ses.fetch(u.href,{signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
     if(!r.ok||!/^image\//.test(r.headers.get('content-type')||''))return;
     const b=Buffer.from(await r.arrayBuffer());if(b.length<5e6)fs.writeFileSync(to,b);
   }
   close(){if(this.win&&!this.win.isDestroyed())this.win.destroy();this.win=null;this.ses?.clearStorageData().catch(()=>{})}
 }
-module.exports={Pages,countFrom};
+module.exports={Pages,countFrom,viewsOf,daysOf,secondsOf};
