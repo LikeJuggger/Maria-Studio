@@ -109,9 +109,11 @@ class Components{
     const have=await this.claudePath();if(have)return have;
     if(!WIN)throw Error('Claude Code не встановлено.');
     return this._once('claude',async()=>{
-      const r=await run('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-Command','irm https://claude.ai/install.ps1 | iex']);
+      // Чужий PSModulePath (напр. від PowerShell 7) ламає вбудовані команди Windows PowerShell, на які спирається інсталятор.
+      const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>k.toUpperCase()!=='PSMODULEPATH'));
+      const r=await run(path.join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe'),['-NoProfile','-ExecutionPolicy','Bypass','-Command',"[Net.ServicePointManager]::SecurityProtocol='Tls12'; $ProgressPreference='SilentlyContinue'; irm https://claude.ai/install.ps1 | iex"],{env});
       const f=await this.claudePath();
-      if(!f)throw Error('Claude не встановився. Перевір інтернет і спробуй ще раз.'+(r.err?' ('+r.err.trim().split('\n').pop().slice(0,160)+')':''));
+      if(!f)throw Error('Claude не встановився. Перевір інтернет і спробуй ще раз.'+(r.err?' ('+r.err.trim().split('\n')[0].slice(0,200)+')':''));
       return f;
     });
   }
