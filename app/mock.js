@@ -1,6 +1,7 @@
 // ІМІТАЦІЯ МОТОРА. Завантажується лише у звичайному браузері, коли window.maria немає.
 // Весь вміст тестовий. Адреса ?mock=fresh показує перший запуск, ?mock=off: ШІ не підключені,
 // ?mock=empty: порожня програма, ?mock=long: довгі назви. Слова «помилка» й «дозвіл» у повідомленні вмикають ці стани.
+// ?trends=empty|run|report|blank|error|error-report|fail|long: стани розділу «Тренди».
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const uid = (() => { let n = 0; return (p) => `${p}-${Date.now().toString(36)}-${++n}`; })();
@@ -254,7 +255,95 @@ export function createMock() {
   const get = (id) => { const c = chats.get(id); if (!c) throw new Error('Цієї розмови вже немає'); return c; };
   const kindOf = (type) => (['image', 'video', 'audio'].find((k) => type.startsWith(k)) || 'doc');
 
+  /* Тренди. ?trends=empty (типово) | run | report | blank | error | error-report | fail | long */
+  const trendMode = new URLSearchParams(location.search).get('trends') || 'empty';
+  const trends = { topics: [], auto: false, running: null, report: null, error: null };
+  let trendRun = 0;
+  const trendsChanged = () => emit({ type: 'trends', trends });
+  const covers = [];
+  let wide;
+  async function trendReport(blank) {
+    if (!covers.length) for (let i = 0; i < 3; i++) covers.push((await picture(`обкладинка-${i}.jpg`, i, 270, 360)).url);
+    wide ||= (await picture('обкладинка-youtube.jpg', 1, 480, 270)).url;
+    const reel = (n, author, views, days, followers, growth, caption, more = {}) => {
+      const site = more.site || 'instagram';
+      return { site, id: `TEST${n}`, url: site === 'youtube' ? `https://www.youtube.com/watch?v=TEST${n}` : `https://www.instagram.com/reel/TEST${n}/`, author, views, days, followers, usual: null, growth, caption, thumb: site === 'youtube' ? wide : covers[n % 3], seconds: null, canAnalyze: true, ...more };
+    };
+    const item = (n, title, state, why, reels, search, people, gap, angle) => ({ id: `t${n}-${uid('t')}`, title, why, people, gap, angle, state, hidden: false, planned: false, reels, search });
+    const long = trendMode === 'long';
+    const items = blank ? [] : [
+      item(1, long ? 'Дуже довга тестова назва теми про те, чому дорослі люди бояться почати грати на барабанах і як це пов\u2019язано зі шкільними уроками музики' : 'Перший виступ після тридцяти', 'rising',
+        'Тестовий приклад. За тиждень чотири відео про перший вихід на сцену обігнали звичайні покази своїх авторів, і всі зняті дорослими новачками.',
+        [reel(1, long ? 'test_duzhe_dovhe_imya_avtora_bez_probiliv_official' : 'test_drums_anna', 452300, 3, 212000, 120400, long ? 'Тестовий підпис, який ніяк не закінчується, '.repeat(6) : 'Тест: мій перший концерт у 34', { usual: 56000, seconds: 34 }), reel(2, 'Тестовий канал про сцену', 1240000, 6, 1180000, null, 'Тест: руки трусяться, але граю', { site: 'youtube', usual: 610000, seconds: 760, canAnalyze: false }), reel(3, 'test_rhythm_lab', 88700, 1, 6100, null, 'Тест: що я сказала собі за хвилину до виходу', { thumb: null, usual: 80000 }), reel(4, 'test_newband', 940, 0, null, null, '', { site: 'youtube', thumb: long ? 'maria-file://test/nema.jpg' : null })],
+        { query: 'страх сцени', change: 40, points: [22, 25, 24, 30, 28, 35, 41, 38, 52, 60, 71, 88] },
+        'Як не забути партію, коли тремтять руки?', 'Усі кажуть «просто дихай». Ніхто не показує, що робити з ритмом, коли серце б\u2019ється швидше за метроном.', long ? 'Тестовий кут, що пояснює думку дуже докладно. '.repeat(7) : 'Постав руку на пульс, зіграй цей темп на барабані й покажи, як його сповільнити.'),
+      item(2, 'Одна хвилина практики на день', 'steady', 'Тестовий приклад. Короткі щоденні вправи тримають перегляди вже третій тиждень, найкраще заходять ролики без вступу.',
+        [reel(5, 'test_minute', 310000, 9, 150000, 45000, 'Тест: день 12 з 30'), reel(6, 'test_pad', 67200, 4, 60100, null, 'Тест: хвилина на педі')], { query: 'барабани для початківців', change: -12, points: [80, 77, 79, 70, 72, 66, 64, 61] },
+        'Чи є сенс займатися, якщо маю тільки хвилину?', 'Показують вправу, але не кажуть, що зміниться через місяць.', 'Зніми одну вправу в перший і тридцятий день поруч.'),
+      item(3, 'Навчання без «треба було з дитинства»', 'new', 'Тестовий приклад. Тема з\u2019явилася цього тижня у трьох авторів, які не пов\u2019язані між собою.',
+        [reel(7, 'test_adult_learn', 203000, 2, 31000, null, 'Тест: я почала в 41')], { query: 'навчання дорослих', change: null, points: [40, 42, 41, 44, 50, 49] },
+        'Чи не пізно починати в сорок?', 'Розповідають про мотивацію, але мовчать про сором перед викладачем.', 'Розкажи, що ти говориш дорослому учневі на першому занятті.'),
+      item(4, 'Коуч, який показує власну помилку', 'rising', 'Тестовий приклад. Відео з визнанням помилки коментують утричі частіше за поради.',
+        [reel(8, 'test_coach', 128000, 5, 97000, null, 'Тест: я помилилась із клієнткою')], null, 'Як довіряти коучу, який сам не ідеальний?', 'Помилку називають, але не показують, що змінили після неї.', 'Зіграй такт із помилкою, а потім поясни, чому ти її не ховаєш.'),
+      item(5, 'Тиша перед ударом', 'steady', 'Тестовий приклад. Паузу на початку ролика додивляються частіше, ніж гучний старт.',
+        [reel(9, 'test_silence', 54000, 7, 52000, null, 'Тест: послухай паузу')], null, '', '', 'Дві секунди тиші, один удар, одна фраза про паузу в розмові.'),
+    ];
+    return { id: uid('r'), time: new Date().toISOString(), items, checked: { pages: 9, videos: 214, authors: 31, searches: 6 }, note: blank ? null : 'Тест: одна сторінка Instagram не відкрилась, тому «коучинг» перевірено не повністю.' };
+  }
+  async function trendWork() {
+    const mine = ++trendRun;
+    const alive = () => mine === trendRun;
+    const set = async (stage, done, total, ms) => { if (!alive()) return; trends.running = { stage, done, total }; trendsChanged(); await wait(ms * (trendMode === 'run' ? 6 : 1)); };
+    trends.error = null;
+    await set('plan', 0, 0, 900);
+    for (let i = 0; i <= 9; i++) await set('instagram', i, 9, 300);
+    if (alive() && trendMode === 'fail') { trends.running = null; trends.error = 'Instagram зараз не відповідає. Перевір інтернет і спробуй ще.'; return trendsChanged(); }
+    for (let i = 0; i <= 5; i++) await set('youtube', i, 5, 250);
+    for (let i = 0; i <= 6; i++) await set('authors', i, 6, 250);
+    for (let i = 0; i <= 4; i++) await set('google', i, 4, 300);
+    await set('think', 0, 0, 1600);
+    if (!alive()) return;
+    const report = await trendReport(trendMode === 'blank');
+    if (!alive()) return;
+    Object.assign(trends, { running: null, report });
+    trendsChanged();
+  }
+  const trendSeed = (async () => {
+    if (trendMode === 'empty') return;
+    trends.topics = trendMode === 'long' ? ['тестова тема, довша за все поле вводу разом узята, ще й з поясненням'.slice(0, 60), 'барабани', 'страх сцени', 'коучинг', 'навчання дорослих', 'безпробілів'.repeat(5)] : ['барабани', 'страх сцени', 'коучинг'];
+    if (['report', 'long', 'blank', 'error-report', 'fail', 'run'].includes(trendMode)) trends.report = await trendReport(trendMode === 'blank');
+    if (trendMode === 'run') { trends.report = null; trendWork(); }
+    if (trendMode.startsWith('error')) trends.error = 'Instagram зараз не відповідає. Перевір інтернет і спробуй ще.';
+  })();
+  const trendOf = (id) => trends.report.items.find((i) => i.id === id);
+  const trendMethods = {
+    getTrends: async () => { await trendSeed; return trends; },
+    setTrendTopics: async (list) => { trends.topics = list.slice(0, 6); trendsChanged(); return trends; },
+    setTrendAuto: async (value) => { trends.auto = value; trendsChanged(); return trends; },
+    runTrends: async () => { trendWork(); return trends; },
+    stopTrends: async () => { trendRun++; trends.running = null; trendsChanged(); },
+    trendHide: async (id, value) => { trendOf(id).hidden = value; trendsChanged(); },
+    trendPlan: async (id) => {
+      const it = trendOf(id);
+      const item = { id: uid('p'), title: it.title, date: '', type: 'reel', status: 'idea', notes: it.angle };
+      plan = [...plan, item];
+      it.planned = true;
+      emit({ type: 'plan' });
+      trendsChanged();
+      return item;
+    },
+    trendMake: async (id) => {
+      const it = trendOf(id);
+      const c = chat(it.title);
+      const ask = msg('user', `Зроби рілс за темою «${it.title}». Мій кут: ${it.angle}`);
+      c.messages.push(ask);
+      reply(c, ask, settings.engine);
+      return c;
+    },
+  };
+
   const methods = {
+    ...trendMethods,
     getState: async () => { await seeded; return { version: '2.0.0-тест', settings, engines, chats: metas() }; },
     getChat: async (id) => get(id),
     createChat: async () => { const c = chat(''); changed(); return c; },

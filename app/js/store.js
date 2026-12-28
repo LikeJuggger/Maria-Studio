@@ -10,6 +10,7 @@ export const state = {
   chats: [],
   open: new Map(), // id -> повна розмова
   approvals: new Map(), // id -> Approval, для всіх розмов
+  trends: null, // Trends: теми, поступ пошуку, останній звіт
   update: null, // {version, progress|null}: знайдене оновлення
   picked: new Map(), // id розмови -> вибраний, але ще не використаний ШІ
 };
@@ -93,6 +94,9 @@ function receive(event) {
       break;
     case 'approval-done':
       state.approvals.delete(event.id);
+      break;
+    case 'trends':
+      state.trends = event.trends;
       break;
     case 'reel':
       if (chat) chat.reel = event.reel;

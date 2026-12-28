@@ -10,13 +10,14 @@ import { go, route } from './router.js';
 import { homeView } from './views/home.js';
 import { chatView, problem } from './views/chat.js';
 import { reelsView, reelView } from './views/reel.js';
+import { trendsView } from './views/trends.js';
 import { planView } from './views/plan.js';
 import { memoryView } from './views/memory.js';
 import { settingsView } from './views/settings.js';
 import { welcomeView } from './views/welcome.js';
 
 const root = document.getElementById('app');
-const views = { '': homeView, chat: chatView, reel: reelView, reels: reelsView, plan: planView, memory: memoryView, settings: settingsView };
+const views = { '': homeView, chat: chatView, reel: reelView, reels: reelsView, trends: trendsView, plan: planView, memory: memoryView, settings: settingsView };
 let sidebar = null;
 let main = null;
 let view = null;

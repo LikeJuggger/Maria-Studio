@@ -1,9 +1,9 @@
-// Ліва панель: чотири розділи, розмови з пошуком, ім'я з налаштуваннями.
+// Ліва панель: п'ять розділів, розмови з пошуком, ім'я з налаштуваннями.
 import { h, fill } from './dom.js';
 import { icon } from './icons.js';
 import { t, dayGroup } from './i18n.js';
 import { api, state, on, approvalsFor, startUpdate } from './store.js';
-import { attempt, confirm, dialog, menu } from './overlay.js';
+import { attempt, confirm, dialog, menu, toast } from './overlay.js';
 import { Wave } from './wave.js';
 import { go, route } from './router.js';
 
@@ -36,11 +36,18 @@ export function createSidebar() {
   const person = h('button.person', { type: 'button', onclick: () => go('settings') });
   const update = h('button.primary.update', { type: 'button', hidden: true, onclick: () => attempt(startUpdate) });
   let waves = [];
+  let trendWave = null;
+  let lastReport = state.trends?.report?.id;
 
   function renderNav() {
     const [view] = route();
     const link = (path, name, label) => h('button', { type: 'button', class: path ? '' : 'nav-new', 'aria-current': view === path ? 'page' : null, onclick: () => go(path) }, icon(name), label);
-    fill(nav, link('', 'compose', t('nav.new')), link('reels', 'reel', t('nav.reels')), link('plan', 'plan', t('nav.plan')), link('memory', 'memory', t('nav.memory')));
+    // Пошук трендів іде у фоні: крива в меню показує, що він живий.
+    trendWave?.destroy();
+    trendWave = state.trends?.running ? new Wave({ mode: 'busy', step: 4, className: 'row-wave' }) : null;
+    const trends = link('trends', 'trends', t('nav.trends'));
+    if (trendWave) trends.append(h('span.nav-sign', { title: t('nav.busy') }, trendWave.el));
+    fill(nav, link('', 'compose', t('nav.new')), link('reels', 'reel', t('nav.reels')), trends, link('plan', 'plan', t('nav.plan')), link('memory', 'memory', t('nav.memory')));
     fill(person, h('span', state.settings.name || t('settings.title')), icon('settings'));
     person.title = t('settings.title');
     if (view === 'settings') person.setAttribute('aria-current', 'page'); else person.removeAttribute('aria-current');
@@ -87,11 +94,17 @@ export function createSidebar() {
   const off = on((e) => {
     if (e.type === 'settings') renderNav();
     if (e.type === 'update') renderUpdate();
+    if (e.type === 'trends') {
+      if (Boolean(state.trends.running) !== Boolean(trendWave)) renderNav();
+      const report = state.trends.report?.id;
+      if (report && report !== lastReport && route()[0] !== 'trends') toast(t('trends.ready'));
+      lastReport = report;
+    }
     if (['chats', 'approval', 'approval-done'].includes(e.type)) renderList();
   });
   return {
     el: h('aside.sidebar', nav, h('label.search', icon('search', 18), search), list, update, person),
     render,
-    destroy() { off(); waves.forEach((w) => w.destroy()); },
+    destroy() { off(); waves.forEach((w) => w.destroy()); trendWave?.destroy(); },
   };
 }
