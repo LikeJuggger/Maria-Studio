@@ -140,7 +140,7 @@ class Studio{
     if(v==='session'){this.trusted.add(a.chat.id);for(const p of[...a.chat.pending])this.answer(p.id,'once')}
     a.ok(['once','session'].includes(v)?v:'no');this.emit({type:'approval-done',id});
   }
-  stop(id){this.runs.get(id)?.ctl.abort()}
+  stop(id){const c=this.store.chats.get(id);if(c?.reel&&this.runs.has(id))c.reel.stopped=true;this.runs.get(id)?.ctl.abort()}
   remove(id){this.stop(id);this.store.remove(id);this.trusted.delete(id);this.chats()}
 
   // ---- Розбір відео ----
@@ -157,6 +157,10 @@ class Studio{
   async _reel(chat,file){
     const id=chat.id,ctl=new AbortController(),dir=this.store.chatDir(id),work=path.join(dir,'work'),inbox=path.join(dir,'inbox');
     const set=p=>{chat.reel={...chat.reel,progress:null,error:null,...p};if(this.store.chats.has(id))this.emit({type:'reel',chatId:id,reel:JSON.parse(JSON.stringify(chat.reel))})};
+    // Зупинку видно одразу, навіть якщо якийсь крок ще доробляє своє у фоні.
+    const step=p=>{let off;return Promise.race([p,new Promise((_,no)=>{off=()=>no(Error('stop'));if(ctl.signal.aborted)off();else ctl.signal.addEventListener('abort',off,{once:true})})]).finally(()=>ctl.signal.removeEventListener('abort',off))};
+    if(chat.reel.status!=='done'){chat.messages=[];chat.sessions={}}
+    chat.reel.stopped=false;
     chat.busy=true;this.runs.set(id,{ctl,engine:null});this.chats();
     try{
       const engine=[chat.engine,this.store.settings.engine,...ENGINES].find(e=>this.states[e].status==='ready');
@@ -165,41 +169,44 @@ class Studio{
       const ready=path.join(inbox,'video.mp4');
       if(video!==ready){
         // Спершу інструменти, щоб не чекати їх посеред запису.
-        set({status:'preparing'});await this.media.components.ffmpeg(p=>set({status:'preparing',progress:p}));
+        set({status:'preparing'});await step(this.media.components.ffmpeg(p=>{if(!ctl.signal.aborted)set({status:'preparing',progress:p})}));
         let opt={},src=video&&this.store.inside(video);
         if(!src){
-          src=path.join(work,'recording.webm');
-          opt=await this.record.recordReel({url:chat.reel.url,out:src,signal:ctl.signal,onState:set});
+          src=path.join(work,'source.video');
+          const got=await step(this.record.getReel({url:chat.reel.url,out:src,signal:ctl.signal,onState:p=>{if(!ctl.signal.aborted)set(p)}}));
+          opt=got.opt;chat.reel.info=got.info;
           set({status:'preparing'});
         }
         const tmp=path.join(work,'video.mp4');
-        await this.media.normalize(src,tmp,opt);
-        fs.rmSync(ready,{force:true});fs.renameSync(tmp,ready);fs.rmSync(path.join(work,'recording.webm'),{force:true});
+        await step(this.media.normalize(src,tmp,opt));
+        fs.rmSync(ready,{force:true});fs.renameSync(tmp,ready);fs.rmSync(path.join(work,'source.video'),{force:true});
       }
       ctl.signal.throwIfAborted();
-      const info=await this.media.probe(ready);
+      const info=await step(this.media.probe(ready));
       if(!info.video||!info.duration)throw Error('У цьому файлі немає відео.');
       set({status:'preparing',video:this.store.file(ready)});this.store.save(chat);
-      const[sheets,cuts]=[await this.media.sheets(ready,path.join(work,'frames'),info.duration),await this.media.cuts(ready)];
+      const sheets=await step(this.media.sheets(ready,path.join(work,'frames'),info.duration)),cuts=await step(this.media.cuts(ready));
       let speech=null,speechNote='У відео немає звуку.';
       if(info.audio){
-        try{speech=await this.media.transcribe(ready);speechNote=speech.segments.length?'':'Мови не чути: музика, шум або тиша.'}
-        catch(e){speechNote='Розшифрувати мову не вдалося. Скажи про це Марії і не вигадуй, що говорять.'}
+        try{speech=await step(this.media.transcribe(ready));speechNote=speech.segments.length?'':'Мови не чути: музика, шум або тиша.'}
+        catch(e){ctl.signal.throwIfAborted();speechNote='Розшифрувати мову не вдалося. Скажи про це Марії і не вигадуй, що говорять.'}
       }
       ctl.signal.throwIfAborted();
       set({status:'analyzing',transcript:speech?.segments||null});
       const ts=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
-      const context=[chat.reel.url&&'Посилання: '+chat.reel.url,`Тривалість: ${info.duration.toFixed(1)} с, ${info.width}x${info.height}`,
+      const i=chat.reel.info,facts=i&&[i.author&&'Автор: '+i.author,i.views!=null&&'Перегляди: '+i.views,i.likes!=null&&'Лайки: '+i.likes,i.comments!=null&&'Коментарі: '+i.comments,i.caption&&'Підпис під відео: '+i.caption.slice(0,1500)].filter(Boolean).join('\n');
+      const context=[chat.reel.url&&'Посилання: '+chat.reel.url,facts,`Тривалість: ${info.duration.toFixed(1)} с, ${info.width}x${info.height}`,
         `Склейки (автоматично, приблизно): ${cuts.length?cuts.map(t=>t.toFixed(1)).join(', ')+' с':'не знайдено'}`,...sheets.map(s=>s.note),
         speech?.segments.length?'Розшифровка (автоматична, можливі помилки):\n'+speech.segments.map(s=>ts(s.t)+' '+s.text).join('\n'):speechNote,'Відео: '+ready].filter(Boolean).join('\n');
       chat.busy=false;this.runs.delete(id);
       await this.send({chatId:id,text:'Розбери це відео',engine,context:REEL_TASK+'\n\n'+context,images:sheets.map(s=>s.file)});
       await new Promise(r=>{const t=setInterval(()=>{if(!chat.busy){clearInterval(t);r()}},150)});
       const a=chat.messages.at(-1);
+      if(chat.reel.stopped)throw Error('stop');
       set(a.error?{status:'error',error:a.error}:{status:'done'});
       const m=/\*\*Суть\*\*[\s:.–—-]*([^\n]{5,})/.exec(a.text);
       if(m&&/^(Розбір відео|video|recording)/i.test(chat.title))chat.title=m[1].replace(/[*_]/g,'').slice(0,60);
-    }catch(e){set({status:'error',error:ctl.signal.aborted?'Розбір зупинено.':e.message})}
+    }catch(e){const off=ctl.signal.aborted||chat.reel.stopped;set({status:'error',stopped:off,error:off?null:e.message})}
     finally{if(this.runs.get(id)?.ctl===ctl){this.runs.delete(id);chat.busy=false}if(this.store.chats.has(id)){this.store.save(chat);this.chats()}}
   }
 }

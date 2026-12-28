@@ -1,6 +1,6 @@
 'use strict';
-// Рілс за посиланням: сторінка відкривається у видимому вікні, грає, а програма записує саме це відтворення.
-// Без входу в акаунт, по одному ролику за клацанням людини; захист сайтів не обходимо.
+// Рілс за посиланням: сторінка відкривається у фоні, без входу, і ми беремо той самий відеофайл, який вона віддає для перегляду.
+// Де прямого файлу немає (YouTube), ролик грає у віконці й записується. Захист сайтів не обходимо, у чужі акаунти не входимо.
 const {BrowserWindow,session,ipcMain}=require('electron');
 const fs=require('node:fs');
 const path=require('node:path');
@@ -29,6 +29,45 @@ const act=code=>`(()=>{const v=[...document.querySelectorAll('video')].map(v=>{c
 const TIDY=`(()=>{const small=(b,r)=>{const q=b.getBoundingClientRect();return q.width>0&&q.width<90&&q.height<90&&q.x>=r.x&&q.right<=r.right+4&&q.y>=r.y&&q.bottom<=r.bottom+4};let did='';for(const d of document.querySelectorAll('[role=dialog]')){const r=d.getBoundingClientRect();if(r.width<120)continue;const all=[...d.querySelectorAll('button,[role=button]')];const no=all.find(b=>/^(decline|reject|only allow essential|відхилити|отклонить|дозволити лише|разрешить только)/i.test(b.innerText.trim()));const x=all.find(b=>{const l=(b.getAttribute('aria-label')||'')+' '+(b.querySelector('svg')?.getAttribute('aria-label')||'');return/clos|закр|zamk|schlie|ferm|cerr/i.test(l)&&small(b,r)});const corner=all.find(b=>{const q=b.getBoundingClientRect();return small(b,r)&&b.querySelector('svg')&&!b.innerText.trim()&&q.y-r.y<70&&r.right-q.right<70});const b=no||x||corner;if(b){b.click();did='closed'}}const o=[...document.querySelectorAll('video')].map(v=>({v,r:v.getBoundingClientRect()})).sort((a,b)=>b.r.width*b.r.height-a.r.width*a.r.height)[0];if(o&&o.v.muted&&!o.v.dataset.mariaSound){const b=[...document.querySelectorAll('button,[role=button]')].find(b=>small(b,o.r)&&b.querySelector('svg')&&b.getBoundingClientRect().x>o.r.x+o.r.width*.6&&b.getBoundingClientRect().y>o.r.y+o.r.height*.6);if(b){o.v.dataset.mariaSound='1';b.click()}else o.v.muted=false}return{did,dialog:[...document.querySelectorAll('[role=dialog]')].some(d=>d.getBoundingClientRect().width>120),login:/^\\/(accounts\\/(login|signup|emailsignup)|login|challenge)/.test(location.pathname)}})()`;
 const LOGIN='Instagram не показує цей ролик без входу. Таке буває з закритими акаунтами та роликами 18+. Збережи відео на телефоні й додай файл сюди.';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+// Дані ролика, які сторінка вже містить: Instagram і TikTok кладуть їх у <script type="application/json">.
+const FIND=code=>`(()=>{const code=${JSON.stringify(code)};let hit=null;const n=v=>typeof v==='number'?v:null;const walk=(o,d)=>{if(hit||!o||typeof o!=='object'||d>70)return;if(Array.isArray(o.video_versions)&&o.video_versions[0]?.url&&(!code||!o.code||o.code===code)){hit={url:o.video_versions[0].url,author:o.user?.username||'',caption:o.caption?.text||'',likes:n(o.like_count),comments:n(o.comment_count)};return}if(o.video&&typeof o.video==='object'&&typeof o.video.playAddr==='string'&&o.video.playAddr&&o.author&&(!code||String(o.id)===code)){const s=o.stats||{};hit={url:o.video.playAddr,author:o.author.uniqueId||'',caption:o.desc||'',likes:n(s.diggCount),comments:n(s.commentCount),views:n(s.playCount)};return}for(const k in o)walk(o[k],d+1)};for(const s of document.querySelectorAll('script[type="application/json"]')){const t=s.textContent;if(hit||!(t.includes('video_versions')||t.includes('playAddr')))continue;try{walk(JSON.parse(t),0)}catch{}}return{hit,login:/^\\/(accounts\\/(login|signup|emailsignup)|login|challenge)/.test(location.pathname)}})()`;
+const CDN=/(^|\.)(cdninstagram\.com|fbcdn\.net|tiktok\.com|tiktokcdn(-\w+)?\.com|tiktokv\.com|byteoversea\.com)$/i;
+
+/** Скачує ролик. Повертає {author,caption,…} або null, якщо сторінка прямого файлу не дає. */
+async function fetchReel({url,out,onState,signal,timeout=25000}){
+  const ses=session.fromPartition('get-'+Date.now()),test=process.env.MARIA_TEST&&/^http:\/\/127\.0\.0\.1/.test(url);
+  if(!test&&!/(instagram|tiktok)\.com$/i.test(new URL(url).hostname))return null;
+  ses.setPermissionRequestHandler((_w,_p,cb)=>cb(false));
+  const win=new BrowserWindow({show:false,width:1180,height:860,webPreferences:{session:ses,sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}});
+  win.webContents.setAudioMuted(true);win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+  try{
+    onState({status:'opening',progress:null});
+    let gone=null;win.webContents.on('did-fail-load',(_e,c,d,_u,main)=>{if(main&&c!==-3)gone=d||'помилка'});
+    win.loadURL(url).catch(()=>{});
+    let r=null;const t0=Date.now();
+    while(!r?.hit){
+      signal.throwIfAborted();
+      if(gone)throw Error('Сторінка з відео не відкрилась. Перевір інтернет і спробуй ще раз.');
+      if(Date.now()-t0>timeout)return null;
+      await sleep(300);
+      // Після переходу з короткого посилання беремо код уже зі справжньої адреси.
+      const code=/\/(?:reels?|p|tv|video)\/([\w-]+)/.exec(win.isDestroyed()?'':win.webContents.getURL())?.[1]||'';
+      r=await win.webContents.executeJavaScript(FIND(code)).catch(()=>null);
+      if(r?.login)throw Error(LOGIN);
+    }
+    const u=new URL(r.hit.url);
+    if(!test&&(u.protocol!=='https:'||!CDN.test(u.hostname)))return null;
+    onState({status:'recording',progress:0});
+    const res=await ses.fetch(u.href,{signal,headers:{Referer:new URL(url).origin+'/'}});
+    if(!res.ok||!/^(video|application\/octet)/.test(res.headers.get('content-type')||''))return null;
+    const total=Number(res.headers.get('content-length'))||0,file=fs.createWriteStream(out);let got=0;
+    try{for await(const c of res.body){got+=c.length;if(got>400e6)throw Error('Відео завелике для розбору.');if(!file.write(c))await new Promise(k=>file.once('drain',k));if(total)onState({status:'recording',progress:Math.min(99,Math.round(got/total*100))})}}
+    finally{await new Promise(k=>file.end(k))}
+    if(!got||(total&&got!==total))return null;
+    const{url:_,...info}=r.hit;return info;
+  }finally{if(!win.isDestroyed())win.destroy();ses.clearStorageData().catch(()=>{})}
+}
 
 async function recordReel({url,out,parent,onState,signal,loadTimeout=30000,playTimeout=120000}){
   const part='reel-'+Date.now(),ses=session.fromPartition(part);
@@ -107,4 +146,11 @@ async function recorder(target,out){
     close
   };
 }
-module.exports={recordReel,parseLink};
+/** Спершу файл; запис відтворення лише для YouTube й TikTok, якщо файлу не дали. */
+async function getReel(o){
+  const info=await fetchReel(o);
+  if(info)return{info,opt:{}};
+  if(/(^|\.)instagram\.com$/i.test(new URL(o.url).hostname))throw Error(LOGIN);
+  return{info:null,opt:await recordReel(o)};
+}
+module.exports={getReel,fetchReel,recordReel,parseLink};

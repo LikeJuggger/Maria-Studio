@@ -84,7 +84,11 @@ export async function reelView(id) {
     video.play().catch(() => {});
   };
   const attachVideo = async (file) => { if (file) attempt(() => api.reelAttach(id, file.path)); };
-  const retry = () => attempt(() => api.reelRetry(id));
+  const retry = () => attempt(async () => { await api.reelRetry(id); await loadChat(id); render(); });
+  const stopButton = () => {
+    const button = h('button.secondary', { type: 'button', onclick: () => { button.disabled = true; attempt(() => api.stop(id)); } }, t('composer.stop'));
+    return button;
+  };
 
   const thread = createThread(id, {
     // Розбір читають з початку, тому не стрибаємо в кінець, поки немає запитань.
@@ -129,18 +133,18 @@ export async function reelView(id) {
     fill(list, rows.map((row) => h('li', { 'data-t': row.t }, h('button', { type: 'button', onclick: () => jump(row.t) }, h('span.time', clock(row.t)), h('span', row.text)))));
   }
   function renderProgress(reel) {
-    const key = `${reel.status}|${reel.error}`;
+    const key = `${reel.status}|${reel.error}|${reel.stopped}`;
     if (key !== progressKey) {
       progressKey = key;
       wave?.destroy();
       wave = null;
       const attach = () => h('button.secondary', { type: 'button', onclick: async () => attachVideo(await pickVideo()) }, icon('reel'), t('reel.addFile'));
       if (reel.status === 'error') {
-        fill(progress, h('div.reel-note', { role: 'alert' }, h('h2', t('reel.failed')), h('p', reel.error || t('error.unknown')),
+        fill(progress, h('div.reel-note', { role: 'alert' }, h('h2', t(reel.stopped ? 'reel.stopped' : 'reel.failed')), reel.stopped ? null : h('p', reel.error || t('error.unknown')),
           h('div.actions', h('button.primary', { type: 'button', onclick: retry }, t('common.retry')), attach())));
       } else if (reel.status === 'needs-play') {
         wave = new Wave({ mode: 'busy', step: 6, className: 'reel-wave' });
-        fill(progress, h('div.reel-note', { role: 'status' }, h('h2', t('reel.needsPlay')), wave.el, h('p', t('reel.needsPlayText')), h('div.actions', attach())));
+        fill(progress, h('div.reel-note', { role: 'status' }, h('h2', t('reel.needsPlay')), wave.el, h('p', t('reel.needsPlayText')), h('div.actions', stopButton(), attach())));
       } else {
         const known = typeof reel.progress === 'number';
         wave = new Wave({ mode: known ? 'progress' : 'busy', step: 6, className: 'reel-wave' });
@@ -149,7 +153,7 @@ export async function reelView(id) {
         fill(progress, h('div.reel-note', wave.el, h('ol.stages', steps.map((s) => {
           const i = STAGES.indexOf(s);
           return h('li', { class: i < at ? 'is-done' : i === at ? 'is-now' : '', 'aria-current': i === at ? 'step' : null }, i < at ? icon('check', 18) : h('span.step-dot'), h('span', t(`reel.stage.${s}`)));
-        })), h('p.muted', t('reel.background'))));
+        })), h('p.muted', t('reel.background')), h('div.actions', stopButton())));
       }
     }
     if (typeof reel.progress === 'number' && wave && !['needs-play', 'error'].includes(reel.status)) {

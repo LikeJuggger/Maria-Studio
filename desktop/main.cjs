@@ -128,7 +128,7 @@ function setup(){
     // «Відключити» прибирає Claude лише з цієї програми: вхід спільний для всього комп'ютера, його не чіпаємо.
     claude:{installed:async()=>!fs.existsSync(claudeOff)&&!!await components.claudePath(),install:async()=>{fs.rmSync(claudeOff,{force:true});await components.claude();await components.ffmpeg()},account:()=>claude.account(),login:s=>claude.login(s),logout:async()=>fs.writeFileSync(claudeOff,''),run:o=>claude.run(o)}
   };
-  studio=new Studio({store,engines:wrap,media,emit,record:{parseLink:record.parseLink,recordReel:o=>record.recordReel({...o,parent:win})}});
+  studio=new Studio({store,engines:wrap,media,emit,record:{parseLink:record.parseLink,getReel:o=>record.getReel({...o,parent:win})}});
   ipcMain.handle('maria',async(e,name,...args)=>{
     if(e.sender!==win?.webContents||e.senderFrame!==win.webContents.mainFrame||!e.senderFrame.url.startsWith('maria-app://ui/'))return{error:'Недозволений запит.'};
     if(!Object.hasOwn(api,name))return{error:'Невідома дія.'};
