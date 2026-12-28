@@ -1,0 +1,56 @@
+{
+  "name": "maria-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Personal workspace with a separate ChatGPT browser session",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "serve": "node server.cjs",
+    "test": "node --test test/sync.test.cjs",
+    "check": "node --check main.cjs && node --check preload.cjs && node --check server.cjs && node --check sync-client.cjs && node --check build-cross.cjs",
+    "build:win": "node build-cross.cjs",
+    "build:win:cross": "node build-cross.cjs"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.maria.workspace",
+    "productName": "Maria Studio",
+    "asar": true,
+    "directories": {
+      "output": "../release"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "package.json",
+      "sync-client.cjs"
+    ],
+    "extraResources": [
+      {
+        "from": "../app",
+        "to": "app",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "../app/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Maria Studio",
+      "useZip": true,
+      "differentialPackage": false
+    },
+    "artifactName": "Maria-Studio-Setup-${version}.${ext}"
+  }
+}
