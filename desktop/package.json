@@ -1,15 +1,13 @@
 {
-  "name": "maria-workspace",
-  "version": "0.1.0",
+  "name": "maria-studio",
+  "version": "0.2.1",
   "private": true,
-  "description": "Personal workspace with a separate ChatGPT browser session",
+  "description": "Особиста студія Марії: один чат, ChatGPT і Claude зі спільною пам'яттю",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "serve": "node server.cjs",
-    "test": "node --test test/sync.test.cjs",
-    "check": "node --check main.cjs && node --check preload.cjs && node --check server.cjs && node --check sync-client.cjs && node --check build-cross.cjs",
-    "build:win": "node build-cross.cjs",
+    "test": "node --test test/studio.test.cjs",
+    "check": "node -e \"for(const d of ['.','lib'])for(const f of require('fs').readdirSync(d))if(f.endsWith('.cjs'))require('child_process').execFileSync(process.execPath,['--check',d+'/'+f],{stdio:'inherit'})\"",
     "build:win:cross": "node build-cross.cjs"
   },
   "devDependencies": {
@@ -27,7 +25,10 @@
       "main.cjs",
       "preload.cjs",
       "package.json",
-      "sync-client.cjs"
+      "lib/**/*",
+      "!node_modules/@fugood/node-whisper-*/**",
+      "node_modules/@fugood/node-whisper-win32-x64/**",
+      "!node_modules/@fugood/whisper.node/{src,scripts,CMakeLists.txt}/**"
     ],
     "extraResources": [
       {
@@ -51,6 +52,16 @@
       "useZip": true,
       "differentialPackage": false
     },
-    "artifactName": "Maria-Studio-Setup-${version}.${ext}"
+    "artifactName": "Maria-Studio-Setup-${version}.${ext}",
+    "asarUnpack": [
+      "**/*.node"
+    ],
+    "npmRebuild": false
+  },
+  "dependencies": {
+    "@fugood/whisper.node": "1.2.0-rc.4"
+  },
+  "optionalDependencies": {
+    "@fugood/node-whisper-win32-x64": "1.2.0-rc.4"
   }
 }

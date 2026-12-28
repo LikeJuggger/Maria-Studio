@@ -1,24 +1,15 @@
 'use strict';
-const {contextBridge,ipcRenderer}=require('electron');
-const invoke=(name,...args)=>ipcRenderer.invoke('maria:'+name,...args);
-const on=(event,callback)=>{
-  if(typeof callback!=='function')throw TypeError('Expected callback.');
-  const listener=(_event,data)=>callback(data);
-  ipcRenderer.on(event,listener);
-  return()=>ipcRenderer.removeListener(event,listener);
+const {contextBridge,ipcRenderer,webUtils}=require('electron');
+const call=name=>async(...a)=>{const r=await ipcRenderer.invoke('maria',name,...a);if(r.error)throw new Error(r.error);return r.value};
+const names=['getState','getChat','createChat','renameChat','deleteChat','send','stop','answerApproval','connect','disconnect','pickFiles','startReel','reelRetry','reelAttach','transcribeVoice','openFile','showInFolder','saveAs','listMemory','saveMemory','deleteMemory','getPlan','savePlan','saveSettings','backup','openWorkspace','checkUpdate','installUpdate'];
+const api=Object.fromEntries(names.map(n=>[n,call(n)]));
+api.importFiles=async files=>{
+  const out=[];
+  for(const f of files){
+    const p=webUtils.getPathForFile(f);   // порожньо для картинки з буфера
+    out.push(p?await call('importPath')(p):await call('importData')(f.name||'image.png',await f.arrayBuffer()));
+  }
+  return out;
 };
-contextBridge.exposeInMainWorld('mariaDesktop',Object.freeze({
-  isDesktop:true,
-  openChatGPT:(url,bounds)=>invoke('open-chatgpt',url,bounds),
-  resizeChatGPT:bounds=>invoke('resize-chatgpt',bounds),
-  hideChatGPT:()=>invoke('hide-chatgpt'),
-  closeChatGPT:()=>invoke('hide-chatgpt'),
-  getChatGPTState:()=>invoke('chat-state'),
-  onChatGPTState:callback=>on('maria:chat-state',callback),
-  onWindowResized:callback=>on('maria:window-resized',callback),
-  openInBrowser:url=>invoke('open-browser',url),
-  getAppVersion:()=>invoke('app-version'),
-  syncRequest:(url,token,method,payload,etag)=>invoke('sync-request',url,token,method,payload,etag),
-  checkUpdate:repo=>invoke('check-update',repo),
-  openUpdate:repo=>invoke('open-update',repo)
-}));
+api.onEvent=cb=>{const l=(_e,m)=>cb(m);ipcRenderer.on('maria-event',l);return()=>ipcRenderer.removeListener('maria-event',l)};
+contextBridge.exposeInMainWorld('maria',Object.freeze(api));

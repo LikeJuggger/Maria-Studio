@@ -16,7 +16,7 @@ function run(command,args,options={}){
 if(!process.argv.includes('--existing-payload')){
   run(process.platform==='win32'?'npx.cmd':'npx',['electron-builder','--win','--x64','--dir','--publish','never'],{cwd:desktop,shell:process.platform==='win32'});
 }
-if(!fs.existsSync(path.join(target,'Maria Studio.exe'))||!fs.existsSync(path.join(target,'resources','app','app.js')))throw Error('A complete packaged Windows application is required.');
+if(!fs.existsSync(path.join(target,'Maria Studio.exe'))||!fs.existsSync(path.join(target,'resources','app','index.html')))throw Error('A complete packaged Windows application is required.');
 const packaged=path.join(target,'resources','app');
 for(const file of fs.readdirSync(path.join(root,'app'))){
   const a=path.join(root,'app',file),b=path.join(packaged,file);

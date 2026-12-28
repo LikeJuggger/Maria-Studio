@@ -1,103 +1,65 @@
 name: Windows release
+# Кожна нова версія в desktop/package.json на main стає релізом, і в програмі з'являється кнопка «Оновити».
 on:
   push:
-    tags: ['v*.*.*']
+    branches: [main]
   workflow_dispatch:
-    inputs:
-      version:
-        description: Release version (e.g. 0.1.0)
-        required: true
-        default: '0.1.0'
-        type: string
 permissions:
-  contents: read
+  contents: write
+concurrency: release
 jobs:
-  prepare:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    outputs:
-      revision: ${{ steps.source.outputs.revision }}
-    steps:
-      - uses: actions/checkout@v4
-      - id: source
-        name: Import initial source if staged
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ -f maria-studio-source-import.zip ]; then
-            test "$GITHUB_REF" = refs/heads/main
-            echo '796930a20271a0bac5fce4b1a988cb62b48e373831b50021bb42df0e5f4b1a43  maria-studio-source-import.zip' | sha256sum -c -
-            unzip -q maria-studio-source-import.zip
-            test -f desktop/package.json && test -f app/index.html
-            git config user.name 'github-actions[bot]'
-            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git add app desktop
-            git rm maria-studio-source-import.zip
-            git commit -m 'Import verified Maria Studio source tree'
-            git push origin HEAD:main
-          fi
-          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
   build:
-    needs: prepare
     runs-on: windows-latest
-    permissions:
-      contents: write
-    env:
-      REQUESTED_VERSION: ${{ inputs.version }}
-      TARGET_SHA: ${{ needs.prepare.outputs.revision }}
     defaults:
       run:
         working-directory: desktop
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.prepare.outputs.revision }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci
-      - name: Sync release version
-        shell: pwsh
-        run: |
-          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { $env:REQUESTED_VERSION }
-          if ($version -notmatch '^[0-9]+[.][0-9]+[.][0-9]+$') { throw 'Invalid release version' }
-          npm version --no-git-tag-version --allow-same-version $version
-          $app = Get-Content ../app/app.js -Raw
-          $app = ([regex]'VERSION="[^"]+"').Replace($app, ('VERSION="' + $version + '"'), 1)
-          Set-Content ../app/app.js $app -Encoding utf8
-          $sw = Get-Content ../app/sw.js -Raw
-          $sw = ([regex]"maria-studio-v[^']+").Replace($sw, ('maria-studio-v' + $version), 1)
-          Set-Content ../app/sw.js $sw -Encoding utf8
-          "RELEASE_TAG=v$version" >> $env:GITHUB_ENV
       - run: npm test
       - run: npm run check
-      - name: Install NSIS
-        run: choco install nsis -y --no-progress
-      - name: Build installer
-        shell: pwsh
+      - name: Tools work on clean Windows
+        timeout-minutes: 12
         run: |
-          $compiler = Get-Command makensis.exe -ErrorAction SilentlyContinue
-          if ($compiler) { $env:MAKENSIS = $compiler.Source }
-          else {
-            $paths = @("${env:ProgramFiles(x86)}\NSIS\makensis.exe", "$env:ProgramFiles\NSIS\makensis.exe")
-            $env:MAKENSIS = $paths | Where-Object { Test-Path $_ } | Select-Object -First 1
-          }
-          if (-not $env:MAKENSIS) { throw 'NSIS compiler unavailable' }
+          $env:SMOKE_LOG = "$env:RUNNER_TEMP\smoke.log"; New-Item $env:SMOKE_LOG -Force | Out-Null
+          $p = Start-Process node_modules\electron\dist\electron.exe -ArgumentList 'test\smoke-windows.cjs' -PassThru -Wait
+          Get-Content $env:SMOKE_LOG
+          if (-not (Select-String -Path $env:SMOKE_LOG -Pattern 'SMOKE OK' -Quiet)) { exit 1 }
+      - name: Build installer
+        run: |
+          choco install nsis -y --no-progress
           npm run build:win:cross
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Silent install and update start the app
+        timeout-minutes: 5
+        run: |
+          $exe = (Get-ChildItem ..\release\Maria-Studio-Setup-*.exe).FullName
+          foreach ($n in 1, 2) {
+            $p = Start-Process $exe -ArgumentList '/S' -PassThru
+            if ($n -eq 2) { Start-Sleep 3; Get-Process 'Maria Studio' | Stop-Process -Force }
+            $p.WaitForExit()
+            Start-Sleep 12
+            $title = (Get-Process 'Maria Studio' -ErrorAction SilentlyContinue | Where-Object MainWindowTitle).MainWindowTitle
+            Write-Host "run $n exit $($p.ExitCode) window: $title"
+            if ($p.ExitCode -ne 0 -or -not $title) { exit 1 }
+          }
+          Get-Process 'Maria Studio' | Stop-Process -Force
       - uses: actions/upload-artifact@v4
         with:
           name: Maria-Studio-Windows
           path: release/*.exe
-          if-no-files-found: error
       - name: Publish release
-        working-directory: .
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
+        if: github.ref == 'refs/heads/main'
         run: |
-          $files = (Get-ChildItem release/*.exe).FullName
-          gh release create $env:RELEASE_TAG $files --target $env:TARGET_SHA --generate-notes
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $v = 'v' + (Get-Content package.json -Raw | ConvertFrom-Json).version
+          gh release view $v 2>$null
+          if ($LASTEXITCODE -eq 0) { Write-Host "$v already released"; exit 0 }
+          gh release create $v (Get-ChildItem ..\release\*.exe).FullName --target $env:GITHUB_SHA --title $v --generate-notes

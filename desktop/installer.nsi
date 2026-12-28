@@ -4,7 +4,7 @@ Name "Maria Studio"
 Caption "Maria Studio — Setup"
 OutFile "${OUTPUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\Maria Studio"
-SetCompressor zlib
+SetCompressor /SOLID lzma
 SetCompress auto
 ShowInstDetails show
 ShowUnInstDetails show
@@ -32,7 +32,26 @@ VIAddVersionKey "LegalCopyright" "Maria Studio"
 
 Function .onInit
   SetShellVarContext current
+  IfSilent quiet
   !insertmacro MUI_LANGDLL_DISPLAY
+  Goto check
+  ; Оновлення з програми: до 40 секунд чекаємо, поки вона закриється.
+  quiet:
+  StrCpy $1 0
+  wait:
+    ClearErrors
+    IfFileExists "$INSTDIR\Maria Studio.exe" 0 done
+    FileOpen $0 "$INSTDIR\Maria Studio.exe" a
+    IfErrors 0 free
+    IntOp $1 $1 + 1
+    IntCmp $1 40 0 0 busy
+    Sleep 1000
+    Goto wait
+  busy:
+    Abort
+  free:
+    FileClose $0
+    Goto done
   check:
     FindWindow $0 "" "Maria Studio"
     StrCmp $0 0 done
@@ -59,6 +78,8 @@ Section "Maria Studio" SEC_APP
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MariaStudio" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MariaStudio" "NoModify" 1
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MariaStudio" "NoRepair" 1
+  IfSilent 0 +2
+    Exec '"$INSTDIR\Maria Studio.exe"'
 SectionEnd
 
 Function un.onInit
