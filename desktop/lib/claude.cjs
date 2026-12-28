@@ -3,6 +3,7 @@
 const {spawn}=require('node:child_process');
 const fs=require('node:fs');
 const path=require('node:path');
+const {line}=require('./codex.cjs');
 const {run}=require('./components.cjs');
 const {cmdLabel}=require('./codex.cjs');
 const MIME={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.webp':'image/webp'};
@@ -45,7 +46,7 @@ class Claude{
     return new Promise((ok,no)=>{
       const p=spawn(bin,args,{cwd,env,windowsHide:true});this.live.add(p);
       let buf='',err='',result=null,any=false,streamed=false,killer;
-      const write=m=>{if(p.stdin.writable)p.stdin.write(JSON.stringify(m)+'\n')};
+      const write=m=>{if(p.stdin.writable)p.stdin.write(line(m))};
       p.stdin.on('error',()=>{});
       const stop=()=>{write({type:'control_request',request_id:'stop',request:{subtype:'interrupt'}});killer=setTimeout(()=>p.kill(),4000)};
       signal.addEventListener('abort',stop);

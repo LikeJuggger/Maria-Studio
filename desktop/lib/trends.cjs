@@ -28,10 +28,10 @@ function measure(raw,{now=Date.now(),before={},followers={},usual={}}={}){
     const days=r.site==='youtube'?r.days:(at=>at&&Math.max(1,Math.round((now-at)/DAY)))(postedAt(r.code));
     if(!days||!(r.views>0)||!r.author)continue;
     const old=seen.get(id);if(old){old.topics=[...new Set([...old.topics,r.topic])];continue}
-    const p=before[id];
+    const p=before[id];let u=usual[r.channel]||null;if(u&&(u<100||r.views>u*300))u=null;   // крихітний канал або стрибок у сотні разів: схоже на рекламу, а не на успіх
     seen.set(id,{site:r.site,id,url:r.site==='youtube'?'https://www.youtube.com/watch?v='+r.code:'https://www.instagram.com/reel/'+r.code+'/',author:r.author,channel:r.channel||null,views:r.views,days,
-      followers:followers[id.slice(0,2)+r.author]||null,usual:usual[r.channel]||null,growth:p&&now-p.t>2*DAY?Math.max(0,r.views-p.v):null,
-      caption:String(r.caption||'').slice(0,400),seconds:r.seconds||null,image:r.image||null,canAnalyze:r.site==='instagram'||(r.seconds>0&&r.seconds<=180),topics:[r.topic]});
+      followers:followers[id.slice(0,2)+r.author]||null,usual:u,growth:p&&now-p.t>2*DAY?Math.max(0,r.views-p.v):null,
+      caption:clip(r.caption,400),seconds:r.seconds||null,image:r.image||null,canAnalyze:r.site==='instagram'||(r.seconds>0&&r.seconds<=180),topics:[r.topic]});
   }
   const fresh=d=>d<=30?1:d<=60?.85:d<=120?.6:d<=240?.3:d<=400?.12:.03;
   const out=[...seen.values()].map(r=>{
@@ -59,7 +59,7 @@ function searchTrend(points){
   const avg=a=>a.reduce((x,y)=>x+y,0)/a.length,last=avg(points.slice(-14)),base=avg(points.slice(0,-14));
   return base<5?null:Math.round((last/base-1)*100);
 }
-const clip=(s,n)=>String(s??'').replace(/\s+/g,' ').trim().slice(0,n);
+const clip=(s,n)=>String(s??'').replace(/\s+/g,' ').trim().slice(0,n).replace(/[\uD800-\uDBFF]$/,'');
 
 class Trends{
   /** ask(text,signal) -> відповідь ШІ;  source – сторінки (sources нижче) */
@@ -95,12 +95,12 @@ class Trends{
   plan(id){
     const i=this.item(id),items=this.store.getPlan();
     let p=items.find(x=>x.id==='trend-'+id);
-    if(!p){p={id:'trend-'+id,title:i.title,date:'',type:'reel',status:'idea',notes:[i.angle,i.gap&&'Чого ніхто не сказав: '+i.gap,'Приклади: '+i.reels.map(r=>r.url).join(' ')].filter(Boolean).join('\n')};this.store.savePlan([...items,p])}
+    if(!p){p={id:'trend-'+id,title:i.title,date:'',type:'reel',status:'idea',notes:[i.angle,i.gap&&'Чого бракує в інших: '+i.gap,'Приклади: '+i.reels.map(r=>r.url).join(' ')].filter(Boolean).join('\n')};this.store.savePlan([...items,p])}
     i.planned=true;this.save();this.tell();this.emit({type:'plan'});return p;
   }
   task(id){
     const i=this.item(id);
-    return`Зроби мені рілс на тему «${i.title}».\nМій кут: ${i.angle||'запропонуй сам'}${i.gap?'\nЧого інші не сказали: '+i.gap:''}\nСхожі відео, що зайшли (не копіюй): ${i.reels.map(r=>r.url).join(' ')}\nСпершу дай сценарій: перші 3 секунди, текст по кадрах, що знімати. Мої факти не вигадуй: де їх бракує, спитай.`;
+    return`Зроби мені рілс на тему «${i.title}».\nМій кут: ${i.angle||'запропонуй сам'}${i.gap?'\nЧого бракує в інших: '+i.gap:''}\nСхожі відео, що зайшли (не копіюй): ${i.reels.map(r=>r.url).join(' ')}\nСпершу дай сценарій: перші 3 секунди, текст по кадрах, що знімати. Мої факти не вигадуй: де їх бракує, спитай.`;
   }
   start(){
     if(this.run)return this.view();
@@ -178,7 +178,7 @@ ${cand.map(r=>r.id+' | '+r.author+' | '+clip(r.caption,110)).join('\n')}`,signal
     for(const[i,c]of channels.entries()){
       this.stage('authors',i,steps);
       const v=await this.source.channel(c,signal).catch(()=>{signal.throwIfAborted();return null});signal.throwIfAborted();
-      if(v?.length>=4)usual[c]=Math.max(1,median(v));
+      if(v?.length>=4)usual[c]=Math.max(1,median(v));  // measure відкине недостовірні порівняння
       await sleep(this.pause/2,signal);
     }
     for(const[i,a]of names.entries()){
@@ -187,7 +187,7 @@ ${cand.map(r=>r.id+' | '+r.author+' | '+clip(r.caption,110)).join('\n')}`,signal
       if(f==='wall')break;if(f)followers['i:'+a]=f;
       await sleep(this.pause,signal);
     }
-    const list=[...of('youtube').slice(0,LIMIT.videos),...of('instagram').slice(0,LIMIT.instagram)];
+    const list=[...of('youtube').filter((r,i)=>r.views>=300||i<8).slice(0,LIMIT.videos),...of('instagram').slice(0,LIMIT.instagram)];
 
     const searches=[],qs=(Array.isArray(plan.google)?plan.google:[]).map(g=>typeof g==='string'?{q:g,geo:'UA'}:g).filter(g=>g&&clip(g.q,1)).map(g=>({q:clip(g.q,60),geo:g.geo===''?'':'UA'})).slice(0,LIMIT.searches);let silent=0;
     for(const[i,{q,geo}]of qs.entries()){

@@ -1,12 +1,12 @@
 {
   "name": "maria-studio",
-  "version": "0.2.4",
+  "version": "0.3.0",
   "private": true,
   "description": "Особиста студія Марії: один чат, ChatGPT і Claude зі спільною пам'яттю",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/studio.test.cjs",
+    "test": "node --test test/studio.test.cjs test/trends.test.cjs",
     "check": "node -e \"for(const d of ['.','lib'])for(const f of require('fs').readdirSync(d))if(f.endsWith('.cjs'))require('child_process').execFileSync(process.execPath,['--check',d+'/'+f],{stdio:'inherit'})\"",
     "build:win:cross": "node build-cross.cjs"
   },

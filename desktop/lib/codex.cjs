@@ -5,6 +5,9 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {EventEmitter}=require('node:events');
 
+// Рядок, обрізаний посеред смайлика, рушій мовчки відкидає й не відповідає, тому такі половинки прибираємо.
+const line=m=>JSON.stringify(m,(k,v)=>typeof v==='string'?v.toWellFormed():v)+'\n';
+
 class Codex extends EventEmitter{
   constructor({components,home,version,env=()=>({})}){super();Object.assign(this,{components,home,version,env});this.proc=null;this.wait=new Map();this.turns=new Map();this.seq=1;this.loaded=new Set()}
   async start(onProgress){
@@ -38,7 +41,7 @@ class Codex extends EventEmitter{
       await this.call('windowsSandbox/setupStart',{mode:'unelevated'});await done;
     }catch{}
   }
-  _send(m){if(!this.proc)throw Error('ChatGPT не запущено.');this.proc.stdin.write(JSON.stringify(m)+'\n')}
+  _send(m){if(!this.proc)throw Error('ChatGPT не запущено.');this.proc.stdin.write(line(m))}
   call(method,params){const id=this.seq++;return new Promise((ok,no)=>{this.wait.set(id,{ok,no});try{this._send({id,method,params})}catch(e){this.wait.delete(id);no(e)}})}
   _message(m){
     if(m.id!==undefined&&!m.method){const w=this.wait.get(m.id);if(!w)return;this.wait.delete(m.id);m.error?w.no(Object.assign(Error(m.error.message||'Помилка ChatGPT'),{rpc:true})):w.ok(m.result);return}
@@ -83,9 +86,9 @@ class Codex extends EventEmitter{
     this.loaded.add(id);on.session(id);
     signal.throwIfAborted();
     return new Promise((ok,no)=>{
-      let turnId=null,stopped=false,extra=[];const texts=new Map();
-      const finish=(f,v)=>{this.turns.delete(id);signal.removeEventListener('abort',stop);f(v)};
-      const stop=()=>{stopped=true;if(turnId)this.call('turn/interrupt',{threadId:id,turnId}).catch(()=>{})};
+      let turnId=null,stopped=false,extra=[],mute;const texts=new Map();
+      let over=false;const finish=(f,v)=>{if(over)return;over=true;clearTimeout(mute);this.turns.delete(id);signal.removeEventListener('abort',stop);f(v)};
+      const stop=()=>{stopped=true;if(turnId)this.call('turn/interrupt',{threadId:id,turnId}).catch(()=>{});setTimeout(()=>finish(ok,{stopped:true,files:extra}),5000)};   // не чекаємо на рушій, що мовчить
       signal.addEventListener('abort',stop);
       this.turns.set(id,{approve,no:e=>finish(no,e),on:(method,p)=>{
         const it=p.item;
@@ -103,10 +106,11 @@ class Codex extends EventEmitter{
           else finish(no,Error(explain(p.turn.error)));
         }
       }});
+      mute=setTimeout(()=>finish(no,Error('ChatGPT не відповів. Спробуй ще раз.')),90000);
       this.call('turn/start',{threadId:id,cwd,approvalPolicy:'on-request',
         sandboxPolicy:{type:'workspaceWrite',writableRoots:writable,networkAccess:true,excludeTmpdirEnvVar:false,excludeSlashTmp:false},
         input:[{type:'text',text,text_elements:[]},...images.map(f=>({type:'localImage',path:f}))]
-      }).then(r=>{turnId=turnId||r.turn.id;if(stopped)stop()},e=>finish(no,e));
+      }).then(r=>{clearTimeout(mute);turnId=turnId||r.turn.id;if(stopped)stop()},e=>{clearTimeout(mute);finish(no,e)});
     });
   }
   stop(){const p=this.proc;this.proc=null;p?.kill()}
@@ -125,4 +129,4 @@ function explain(e){
   if(/connection|stream|network|disconnected/i.test(i+t))return'Немає зв\'язку з ChatGPT. Перевір інтернет і спробуй ще раз.';
   return'ChatGPT не зміг відповісти. '+t.slice(0,300);
 }
-module.exports={Codex,explain,cmdLabel};
+module.exports={Codex,line,explain,cmdLabel};
