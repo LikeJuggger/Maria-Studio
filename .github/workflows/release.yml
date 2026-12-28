@@ -24,6 +24,7 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci
+      - run: npx install-electron --no
       - run: npm test
       - run: npm run check
       - name: Tools work on clean Windows
