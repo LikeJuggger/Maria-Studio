@@ -1,6 +1,6 @@
 {
   "name": "maria-studio",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "description": "Особиста студія Марії: один чат, ChatGPT і Claude зі спільною пам'яттю",
   "main": "main.cjs",
