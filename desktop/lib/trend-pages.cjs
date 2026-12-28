@@ -14,16 +14,16 @@ const viewsOf=t=>{
   return Math.round(x?parseFloat(n.replace(',','.'))*x:parseInt(n.replace(/[.,]/g,''),10))||0;
 };
 const daysOf=t=>{
-  const m=/(\d+)\s*(second|minute|hour|day|week|month|year|сек|мин|хв|ч\.|час|годин|год\. тому|дн|ден|день|нед|тиж|мес|міс|год|лет|рок|рік)/i.exec(t||'');if(!m)return null;
-  const u=m[2].toLowerCase(),k=/^(second|minute|hour|сек|мин|хв|ч|час|годин|год\. тому)/.test(u)?0:/^(day|дн|ден|день)/.test(u)?1:/^(week|нед|тиж)/.test(u)?7:/^(month|мес|міс)/.test(u)?30:365;
+  // "3 weeks ago", "2w ago", "12d ago", "1mo ago", "3 нед. назад", "2 тижні тому"
+  const m=/(\d+)\s*(seconds?|minutes?|hours?|days?|weeks?|months?|years?|mo|min|s|m|h|d|w|y|сек|мин|хв|час|годин|ч|дн|ден|день|нед|тиж|мес|міс|год|лет|рок|рік)(?![a-z])/i.exec(t||'');if(!m)return null;
+  const u=m[2].toLowerCase(),k=/^(s|m$|min|h|сек|мин|хв|ч|час|годин)/.test(u)?0:/^(d|дн|ден)/.test(u)?1:/^(w|нед|тиж)/.test(u)?7:/^(mo|мес|міс)/.test(u)?30:365;
   return Math.max(1,Math.round(+m[1]*k));
 };
 const secondsOf=t=>/^[\d:]+$/.test(t||'')?t.split(':').reduce((a,b)=>a*60+ +b,0):null;
+/** Кількість підписників зі слів сторінки: "231K Followers", "Подписчики: 231K", "6,810 Followers" */
 function countFrom(text){
-  const m=/^([\d.,\s\u00a0]+)\s*(K|M|тыс\.?|тис\.?|млн\.?)?\s*(?:Followers|подписчик|підписник|читач|стеж)/i.exec(text||'');if(!m)return null;
-  const mult=/^(k|т)/i.test(m[2]||'')?1e3:/^m|^млн/i.test(m[2]||'')?1e6:1;
-  const s=m[1].replace(/[\s\u00a0]/g,''),n=mult>1?parseFloat(s.replace(',','.')):parseInt(s.replace(/[.,]/g,''),10);
-  return n>0?Math.round(n*mult):null;
+  const w='(?:followers|подписчик\\S*|підписник\\S*|читач\\S*|стеж\\S*)',n='(\\d[\\d.,\\s\\u00a0\\u202f]*(?:\\s*(?:K|M|тыс|тис|млн))?)';
+  const m=new RegExp(w+'\\s*:\\s*'+n+'|'+n+'\\.?\\s*'+w,'i').exec(text||'');return m?viewsOf(m[1]||m[2])||null:null;
 }
 class Pages{
   constructor(){this.pause=2000;this.win=null}

@@ -1,11 +1,14 @@
 'use strict';
-const {app}=require('electron');const fs=require('node:fs');const {Pages}=require('../lib/trend-pages.cjs');const {measure}=require('../lib/trends.cjs');
+// Проба на справжніх сторінках: той самий шлях, що й у програмі, а замість ШІ готовий план. Сирі дані йдуть у журнал.
+const {app}=require('electron');const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {Pages}=require('../lib/trend-pages.cjs'),{Trends}=require('../lib/trends.cjs'),{Store}=require('../lib/store.cjs');
 app.on('window-all-closed',()=>{});
-app.whenReady().then(async()=>{const o={pages:{},followers:{},search:{},t:{}},p=new Pages(),s=new AbortController().signal,raw=[];
-  const step=async(n,f)=>{const t=Date.now();try{return await f()}catch(e){return{err:e.message}}finally{o.t[n]=Date.now()-t}};
-  for(const q of ['drum-lessons','stage-fright','public-speaking','music-teacher','learning-drums','female-drummer','страх-сцены','life-coach','уроки-барабанов','music-practice']){const r=await step(q,()=>p.popular(q,s));o.pages[q]=r;for(const x of r.reels||[])raw.push({...x,site:'instagram',topic:q});await new Promise(r=>setTimeout(r,2000))}
-  const yq={};for(const q of ['страх сцены','як навчитися грати на барабанах','how to overcome stage fright','барабаны для взрослых с нуля','коучинг уверенность','learn drums as an adult'])for(const k of ['relevant','popular']){const r=await step('yt '+k+' '+q,()=>p.youtube(q,k,s));yq[k+' '+q]=r;if(!r.length)o.t['why '+k+q]=p.last;await new Promise(r=>setTimeout(r,1000))}o.youtube=yq;o.rawyt=await step('raw',async()=>{const w=p._open();await w.loadURL('https://www.youtube.com/results?search_query=stage+fright&sp=CAASBAgEEAE%3D');await new Promise(r=>setTimeout(r,2500));return w.webContents.executeJavaScript(`(()=>{const o=[];const w=(x,q,pa)=>{if(!x||typeof x!=='object'||q>60||o.length>3)return;for(const k in x){if((k==='videoRenderer'||k==='lockupViewModel')&&o.length<3)o.push([k,JSON.stringify(x[k]).slice(0,60000)]);w(x[k],q+1)}};w(window.ytInitialData,0);return o})()`)});o.channels={};for(const c of [...new Set(Object.values(yq).flat().filter(x=>x.channel&&x.views>1000).map(x=>x.channel))].slice(0,8))o.channels[c]=await step('ch'+c,()=>p.channel(c,s));
-  const top=measure(raw).slice(0,8);for(const r of top)o.followers[r.author]=await step(r.author,()=>p.followers(r.author,s));
-  for(const q of ['уроки гітари','страх сцени'])o.search[q]=await step(q,()=>p.search(q,'UA',s));
-  const im=(raw[0]||{}).image;if(im)o.image=await step('image',async()=>{await p.image(im,'probe.jpg',s);return fs.existsSync('probe.jpg')&&fs.statSync('probe.jpg').size});
-  fs.writeFileSync('probe.json',JSON.stringify(o));p.close();app.exit(0)});
+app.whenReady().then(async()=>{
+  const p=new Pages(),log=[],o={log,asks:[]},store=new Store(fs.mkdtempSync(path.join(os.tmpdir(),'ms-')));
+  for(const m of['popular','youtube','channel','followers','search','image']){const f=p[m].bind(p);p[m]=async(...a)=>{const t=Date.now();let r,e;try{return r=await f(...a)}catch(x){e=x.message;throw x}finally{log.push({m,a:a.slice(0,2).filter(x=>typeof x==='string'),ms:Date.now()-t,r:m==='image'?undefined:r,e,why:m==='youtube'?p.last:undefined})}}}
+  const plan={instagram:['learning drums','stage fright','public speaking','female drummer','drum lessons','life coach','performance anxiety','adult beginner','confidence coach','music therapy','страх сцены','уроки барабанов','коучинг','beginner drummer','impostor syndrome','drummer life'],youtube:['как побороть страх сцены','барабаны для начинающих взрослых','як навчитися грати на барабанах','коучинг впевненість у собі','learning drums as an adult','how to overcome stage fright musician','начать музыку после 40'],google:[{q:'уроки вокалу',geo:'UA'},{q:'страх сцены',geo:'UA'},{q:'stage fright',geo:''}]};
+  const t=new Trends({store,source:p,emit:()=>{},ready:()=>true,ask:async x=>{o.asks.push(x);if(o.asks.length===1)return JSON.stringify(plan);const ids=[...x.matchAll(/^([iy]:[\w-]+) \| ([^|]+)/gm)];return JSON.stringify({items:[{title:'Проба',why:'',people:'',gap:'',angle:'',reels:ids.slice(0,3).map(m=>m[1])}]})}});
+  t.setTopics(['барабани','страх сцени','коучинг']);const at=Date.now();t.start();
+  while(t.run&&Date.now()-at<420000)await new Promise(r=>setTimeout(r,500));
+  o.ms=Date.now()-at;o.error=t.error;o.report=t.data.reports[0]||null;o.thumbs=fs.readdirSync(path.join(t.dir,'thumbs')).length;
+  fs.writeFileSync('probe.json',JSON.stringify(o));app.exit(0)});

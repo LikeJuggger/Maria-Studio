@@ -9,6 +9,8 @@ const {Codex}=require('./lib/codex.cjs');
 const {Claude}=require('./lib/claude.cjs');
 const {Media}=require('./lib/media.cjs');
 const {Studio}=require('./lib/studio.cjs');
+const {Trends}=require('./lib/trends.cjs');
+const {Pages}=require('./lib/trend-pages.cjs');
 const {Updater}=require('./lib/updater.cjs');
 const record=require('./lib/reels.cjs');
 const REPO='LikeJuggger/Maria-Studio';
@@ -22,7 +24,7 @@ protocol.registerSchemesAsPrivileged([
   {scheme:'maria-app',privileges:{standard:true,secure:true,supportFetchAPI:true}},
   {scheme:'maria-file',privileges:{standard:true,secure:true,supportFetchAPI:true,stream:true}}
 ]);
-let win,store,studio,components,codex,claude,media,updater;
+let win,store,studio,components,codex,claude,media,updater,trends;
 const emit=e=>{if(win&&!win.isDestroyed())win.webContents.send('maria-event',e)};
 
 function serve(file,req){
@@ -93,9 +95,15 @@ const api={
     return r.filePath;
   },
   openWorkspace:()=>shell.openPath(store.root),
+  getTrends:()=>trends.view(),setTrendTopics:l=>trends.setTopics(l),setTrendAuto:on=>trends.setAuto(on),runTrends:()=>trends.start(),stopTrends:()=>trends.stop(),
+  trendHide:(id,on)=>trends.hide(id,on),trendPlan:id=>trends.plan(id),
+  trendMake:async id=>{
+    const text=trends.task(id),engine=studio.readyEngine();if(!engine)throw Error('Спершу підключи ChatGPT або Claude.');
+    const c=store.create('chat',trends.item(id).title.slice(0,60));await studio.send({chatId:c.id,text,engine});return store.view(c.id);
+  },
   checkUpdate:()=>updater.check(),
   installUpdate:()=>{
-    if(studio.runs.size)throw Error('Дочекайся, поки ШІ закінчить, і натисни ще раз.');
+    if(studio.runs.size||trends.run)throw Error('Дочекайся, поки ШІ закінчить, і натисни ще раз.');
     return updater.install();
   }
 };
@@ -129,6 +137,9 @@ function setup(){
     claude:{installed:async()=>!fs.existsSync(claudeOff)&&!!await components.claudePath(),install:async()=>{fs.rmSync(claudeOff,{force:true});await components.claude();await components.ffmpeg()},account:()=>claude.account(),login:s=>claude.login(s),logout:async()=>fs.writeFileSync(claudeOff,''),run:o=>claude.run(o)}
   };
   studio=new Studio({store,engines:wrap,media,emit,record:{parseLink:record.parseLink,getReel:o=>record.getReel({...o,parent:win})}});
+  trends=new Trends({store,source:new Pages(),emit,ready:()=>!!studio.readyEngine(),ask:(t,s)=>studio.ask(t,s)});
+  // Щотижневий звіт: коли програма відкрита й минув тиждень від попереднього.
+  setInterval(()=>{if(trends.due()&&studio.readyEngine()&&!studio.runs.size)try{trends.start()}catch{}},10*60000);
   ipcMain.handle('maria',async(e,name,...args)=>{
     if(e.sender!==win?.webContents||e.senderFrame!==win.webContents.mainFrame||!e.senderFrame.url.startsWith('maria-app://ui/'))return{error:'Недозволений запит.'};
     if(!Object.hasOwn(api,name))return{error:'Невідома дія.'};
@@ -140,6 +151,6 @@ else{
   app.on('second-instance',()=>{if(win){if(win.isMinimized())win.restore();win.focus()}});
   app.whenReady().then(async()=>{Menu.setApplicationMenu(null);registerProtocols();setup();await createWindow();void studio.refresh()})
     .catch(e=>{dialog.showErrorBox('Maria Studio',e.message);app.quit()});
-  app.on('will-quit',()=>{for(const r of studio?.runs.values()||[])r.ctl.abort();codex?.stop();claude?.stop();media?.stop()});
+  app.on('will-quit',()=>{for(const r of studio?.runs.values()||[])r.ctl.abort();trends?.stop();codex?.stop();claude?.stop();media?.stop()});
   app.on('window-all-closed',()=>app.quit());
 }
